@@ -42,7 +42,7 @@ node --env-file=.env.production.local scripts/setup-super-admin.mjs
 
 The setup command hides the password as it is entered and refuses a second Super Admin. It does not print credentials. No school data or sample accounts are seeded. Log in through `/mmm%20amir` with the username and password you entered.
 
-The report function uses a once-per-minute Vercel cron so the selected Karachi send time can be honored. Vercel Hobby permits only daily cron frequency; this schedule requires a plan that permits minute-level cron jobs.
+The report function uses one Hobby-compatible Vercel cron per day at 18:00 UTC, near 23:00 in Karachi. Hobby delivery time can vary within roughly an hour, so the report time is fixed rather than selectable. The function uses the current Karachi date and keeps its database delivery lock and Resend idempotency key. If a precise, selectable time is required, use a separate scheduler that calls the same authenticated endpoint with `CRON_SECRET` and remove the Vercel cron entry.
 
 `npm run db:migrate` and `npm run setup-super-admin` run the same scripts when `DATABASE_URL` and `ZIQRA_SESSION_SECRET` are already set in the shell. Migrations are tracked in `schema_migrations` and can be rerun safely.
 

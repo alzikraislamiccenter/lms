@@ -26,21 +26,20 @@ export default function Reports({api}) {
     } catch (error) {
       setMessage(error.message==='503' ? 'Email service is not configured. Check the Vercel email variables.'
         : body.action==='testReport' ? 'Test email failed. Check the sender domain, recipient and Resend configuration.'
-        : 'Could not save settings. Check the email and time, then retry.')
+        : 'Could not save settings. Check the email, then retry.')
     } finally { setBusy(false) }
   }
 
   return <section>
     <h3>{tr('Daily email report')}</h3>
-    <p>{tr('Attendance, performance and history for the current day up to the selected time in Asia/Karachi.')}</p>
+    <p>{tr('Attendance, performance and history for the current Karachi day. Sent once daily near 23:00; the exact delivery time may vary.')}</p>
     {saved && <form onChange={()=>{setDirty(true);setMessage('')}} onSubmit={e=>{
       e.preventDefault()
       const fields = new FormData(e.currentTarget)
-      request({action:'saveReport',email:fields.get('email').trim(),time:fields.get('time'),enabled:fields.has('enabled')})
+      request({action:'saveReport',email:fields.get('email').trim(),enabled:fields.has('enabled')})
     }}>
       <fieldset disabled={busy}>
         <label>{tr('Admin email')}<input className="block" type="email" name="email" defaultValue={saved.email} required/></label>
-        <label>{tr('Report time')}<input className="block" type="time" name="time" defaultValue={saved.time || '18:00'} required/></label>
         <label><input name="enabled" type="checkbox" defaultChecked={saved.enabled ?? true}/> Daily delivery</label>
       </fieldset>
       <button disabled={busy}>{tr('Save settings')}</button>

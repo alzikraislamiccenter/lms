@@ -3,6 +3,7 @@ import { today } from '../src/today.js'
 import { readSchool } from './school.mjs'
 
 const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const reportTime = '23:00'
 const fail = status => { throw Object.assign(new Error('Report unavailable'),{status}) }
 const clean = value => String(value).replace(/[\r\n]+/g,' ')
   .replace(/\d(?:[ -]?\d){12}/g,'[redacted]')
@@ -54,16 +55,16 @@ async function send(payload,key,transport=fetch) {
 
 export async function reportAction(db,body,transport=fetch) {
   if (body.action==='saveReport') {
-    const {email,time,enabled} = body
+    const {email,enabled} = body
     if (typeof email!=='string' || email.length>254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) ||
-        typeof time!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || typeof enabled!=='boolean') fail(400)
+        typeof enabled!=='boolean') fail(400)
     await db.query(`INSERT INTO report_settings (id,email,send_time,enabled,saved_at)
       VALUES (true,$1,$2,$3,now()) ON CONFLICT (id) DO UPDATE
       SET email=excluded.email,send_time=excluded.send_time,enabled=excluded.enabled,saved_at=excluded.saved_at`,
-      [email,time,enabled])
+      [email,reportTime,enabled])
   }
   const [row] = await db.query('SELECT email,send_time,enabled,saved_at FROM report_settings WHERE id=true')
-  const settings = row && {email:row.email,time:row.send_time,enabled:row.enabled,savedAt:row.saved_at}
+  const settings = row && {email:row.email,time:reportTime,enabled:row.enabled,savedAt:row.saved_at}
   if (body.action==='testReport') {
     if (!settings) fail(400)
     await send({from:process.env.REPORT_FROM_EMAIL,to:[settings.email],
@@ -75,10 +76,10 @@ export async function reportAction(db,body,transport=fetch) {
 
 export async function dailyReport(db,now=new Date(),transport=fetch) {
   const [settings] = await db.query('SELECT email,send_time,enabled,saved_at FROM report_settings WHERE id=true')
-  if (!settings?.enabled || clock.format(now)<settings.send_time) return
+  if (!settings?.enabled) return
+  // Hobby cron may arrive within the surrounding hour; never send earlier in the Karachi day.
+  if (clock.format(now)<'22:00') return
   const day = today(now)
-  const saved = new Date(settings.saved_at)
-  if (today(saved)===day && clock.format(saved)>settings.send_time) return
   const [prior] = await db.query('SELECT payload,retry_after,sent_at FROM report_deliveries WHERE day=$1',[day])
   if (prior?.sent_at || (prior?.retry_after && new Date(prior.retry_after)>now)) return
   // Freeze the payload across retries, including if Resend accepted a timed-out request.

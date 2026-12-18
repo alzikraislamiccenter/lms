@@ -8,6 +8,8 @@ import { accountService } from './server/accounts.mjs'
 import { reportAction, dailyReport } from './server/reports.mjs'
 import { createApi } from './server/api.mjs'
 import { emptySchool } from './demo-api.js'
+import { readFile } from 'node:fs/promises'
+import reportHandler from './api/daily-report.mjs'
 
 function registrationDb(initialAccounts=[]) {
   const school=emptySchool()
@@ -226,18 +228,29 @@ test('report settings and delivery use PostgreSQL and preserve idempotency',asyn
   }}
   await reportAction(db,{action:'saveReport',email:'reports@example.test',time:'00:01',enabled:true})
   assert.equal((await reportAction(db,{action:'reportSettings'})).settings.email,'reports@example.test')
+  assert.equal(settings.send_time,'23:00')
   process.env.RESEND_API_KEY='mock'
   process.env.REPORT_FROM_EMAIL='sender@example.test'
   const sent=[]
   const transport=async(url,options)=>{sent.push(options);return Response.json({id:'ok'})}
-  const now=new Date('2031-01-01T19:02:00Z')
+  await dailyReport(db,new Date('2031-01-01T15:00:00Z'),transport)
+  assert.equal(sent.length,0)
+  const now=new Date('2031-01-01T18:30:00Z')
   await dailyReport(db,now,transport)
   await dailyReport(db,new Date(+now+60000),transport)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].headers['Idempotency-Key'],'ziqra-2031-01-02')
+  assert.equal(sent[0].headers['Idempotency-Key'],'ziqra-2031-01-01')
   assert.equal(delivery.sent_at instanceof Date,true)
   school={...school,students:[{id:'1',name:'Private Name',history:[]}]}
   assert.ok(!sent[0].body.includes('Private Name'))
+})
+
+test('Hobby cron is daily and report endpoint keeps authorization',async()=>{
+  const config=JSON.parse(await readFile(new URL('./vercel.json',import.meta.url),'utf8'))
+  assert.deepEqual(config.crons,[{path:'/api/daily-report',schedule:'0 18 * * *'}])
+  process.env.CRON_SECRET='test-cron-secret'
+  const response=await reportHandler(new Request('https://example.test/api/daily-report'))
+  assert.equal(response.status,401)
 })
 
 test('Vercel API keeps origin, role, and cookie checks',async()=>{

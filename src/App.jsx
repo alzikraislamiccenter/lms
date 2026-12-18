@@ -8,12 +8,13 @@ import StudentRow from './StudentRow.jsx'
 import Courses, { Teachers } from './Courses.jsx'
 import Dashboard, { Icon } from './Dashboard.jsx'
 import { useEffect, useState } from 'react'
+import { portalForPath } from './portal.js'
 import './App.css'
 
 const adminPath = '/mmm%20amir'
 const path = location.pathname.replace(/\/$/, '')
 if (!path || path === '/admin') history.replaceState(null, '', adminPath + location.search + location.hash)
-const portal = ['teacher','parent','student'].includes(path.slice(1)) ? path.slice(1) : 'admin'
+const portal = portalForPath(path)
 const portalName = portal[0].toUpperCase() + portal.slice(1)
 const wrongRole = 'This account does not have ' + portalName + ' access. Use your assigned login URL.'
 

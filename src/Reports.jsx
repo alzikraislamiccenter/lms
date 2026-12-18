@@ -24,7 +24,7 @@ export default function Reports({api}) {
       setDirty(false)
       setMessage(body.action==='testReport' ? 'Resend accepted the test email. Check your inbox and spam folder.' : 'Report settings saved.')
     } catch (error) {
-      setMessage(error.message==='503' ? 'Email service is not configured. Check the Netlify email variables.'
+      setMessage(error.message==='503' ? 'Email service is not configured. Check the Vercel email variables.'
         : body.action==='testReport' ? 'Test email failed. Check the sender domain, recipient and Resend configuration.'
         : 'Could not save settings. Check the email and time, then retry.')
     } finally { setBusy(false) }

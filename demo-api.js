@@ -77,6 +77,15 @@ export function initialSchool() {
     posts:[{id:randomUUID(),text:'Welcome to the new term!',comments:[]}]}
 }
 
+export function emptySchool() {
+  return {
+    students: [], staffProfiles: [],
+    courses: catalog.map(([id,name,active])=>({id,name,active,
+      tracks:id==='course-1'?['Sabak','Sabki','Manzil']:['Progress']})),
+    records: [], requests: [], posts: [], courseCatalogVersion: 1, teacherRosterVersion: 1
+  }
+}
+
 export function demoApi(initialAccounts,state) {
   if (state) {
     updateDemoTeachers(state)

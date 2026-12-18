@@ -53,6 +53,40 @@ function AccountRequest({request,data,run,busy}) {
   </section>
 }
 
+function CreateAccount({data,run,busy}) {
+  const tr=useTranslation()
+  const [role,setRole]=useState('teacher')
+  const options=role==='teacher'?data.courses.filter(c=>c.active):data.students
+  return <section>
+    <h2>{tr('Create login account')}</h2>
+    <form onSubmit={async e=>{
+      e.preventDefault()
+      const form=e.currentTarget
+      const fields=new FormData(form)
+      if(fields.get('password')!==fields.get('confirmation')) {
+        form.elements.confirmation.setCustomValidity(tr('Passwords do not match.'))
+        form.elements.confirmation.reportValidity()
+        return
+      }
+      if(await run({action:'createAccount',username:fields.get('username').trim(),password:fields.get('password'),
+        role,link:fields.get('link')})) form.reset()
+    }}>
+      <select aria-label={tr('Role')} value={role} onChange={e=>setRole(e.target.value)}>
+        <option value="teacher">{tr('teacher')}</option><option value="parent">{tr('parent')}</option>
+      </select>
+      <label>{tr('Username')}<input name="username" required pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off"/></label>
+      <select name="link" key={role} required aria-label={tr('Link profile')} defaultValue="">
+        <option value="">{tr(role==='teacher'?'Select course':'Select student')}</option>
+        {options.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <label>{tr('Password')}<input name="password" type="password" required minLength={12} maxLength={256} autoComplete="new-password"/></label>
+      <label>{tr('Confirm password')}<input name="confirmation" type="password" required autoComplete="new-password"
+        onInput={e=>e.target.setCustomValidity('')}/></label>
+      <button disabled={busy}>{tr('Create account')}</button>
+    </form>
+  </section>
+}
+
 function Branding() {
   return <><img src="/al-zikra.jpg" alt="" width="52" height="52"/><span>Al-Zikra Islamic Center</span></>
 }
@@ -322,6 +356,7 @@ export default function App() {
           </section>)}
         </>}
         {current === 'Accounts' && <>
+          {data.superAdmin && <CreateAccount data={data} run={run} busy={busy}/>}
           <h2>{tr('Pending requests')} ({pending.length})</h2>
           {pending.map(request=><AccountRequest key={request.id} {...{request,data,run,busy}}/>)}
           <h2>{tr('Accounts')}</h2>

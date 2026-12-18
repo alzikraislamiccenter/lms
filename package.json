@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "create-account": "node scripts/create-account.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "setup-super-admin": "node scripts/setup-super-admin.mjs",
+    "test": "node --test",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@netlify/blobs": "^11.1.13",
+    "@neondatabase/serverless": "^1.2.2",
     "@tailwindcss/vite": "^4.3.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

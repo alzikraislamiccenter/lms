@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { today } from '../../src/today.js'
-import { schoolStore, serialize } from './school.mjs'
+import { today } from '../src/today.js'
+import { readSchool } from './school.mjs'
 
 const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const fail = status => { throw Object.assign(new Error('Report unavailable'),{status}) }
@@ -52,15 +52,18 @@ async function send(payload,key,transport=fetch) {
   if (!res.ok || !(await res.json()).id) fail(502)
 }
 
-export async function reportAction(body,options,transport=fetch) {
-  const store = schoolStore(options)
+export async function reportAction(db,body,transport=fetch) {
   if (body.action==='saveReport') {
     const {email,time,enabled} = body
     if (typeof email!=='string' || email.length>254 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) ||
         typeof time!=='string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || typeof enabled!=='boolean') fail(400)
-    await store.setJSON('report-settings',{email,time,enabled,savedAt:new Date().toISOString()})
+    await db.query(`INSERT INTO report_settings (id,email,send_time,enabled,saved_at)
+      VALUES (true,$1,$2,$3,now()) ON CONFLICT (id) DO UPDATE
+      SET email=excluded.email,send_time=excluded.send_time,enabled=excluded.enabled,saved_at=excluded.saved_at`,
+      [email,time,enabled])
   }
-  const settings = await store.get('report-settings',{type:'json'})
+  const [row] = await db.query('SELECT email,send_time,enabled,saved_at FROM report_settings WHERE id=true')
+  const settings = row && {email:row.email,time:row.send_time,enabled:row.enabled,savedAt:row.saved_at}
   if (body.action==='testReport') {
     if (!settings) fail(400)
     await send({from:process.env.REPORT_FROM_EMAIL,to:[settings.email],
@@ -70,27 +73,27 @@ export async function reportAction(body,options,transport=fetch) {
   return {settings}
 }
 
-export const dailyReport = serialize(async function dailyReport(now=new Date(),options={},transport=fetch) {
-  const store = schoolStore(options)
-  const settings = await store.get('report-settings',{type:'json'})
-  if (!settings?.enabled || clock.format(now)<settings.time) return
+export async function dailyReport(db,now=new Date(),transport=fetch) {
+  const [settings] = await db.query('SELECT email,send_time,enabled,saved_at FROM report_settings WHERE id=true')
+  if (!settings?.enabled || clock.format(now)<settings.send_time) return
   const day = today(now)
-  const saved = new Date(settings.savedAt)
-  if (today(saved)===day && clock.format(saved)>settings.time) return
-  const key = 'daily-'+day
-  const prior = await store.getWithMetadata(key,{type:'json'})
-  if (prior?.data.sent || prior?.data.retryAfter>now.getTime()) return
+  const saved = new Date(settings.saved_at)
+  if (today(saved)===day && clock.format(saved)>settings.send_time) return
+  const [prior] = await db.query('SELECT payload,retry_after,sent_at FROM report_deliveries WHERE day=$1',[day])
+  if (prior?.sent_at || (prior?.retry_after && new Date(prior.retry_after)>now)) return
   // Freeze the payload across retries, including if Resend accepted a timed-out request.
-  const payload = prior?.data.payload ?? {
+  const payload = prior?.payload ?? {
     from:process.env.REPORT_FROM_EMAIL,to:[settings.email],
     subject:'Al-Zikra Islamic Center · Daily report · '+day,
-    text:reportText(await store.get('records',{type:'json'}),day)
+    text:reportText((await readSchool(db)).data,day)
   }
   if (!payload.from || !process.env.RESEND_API_KEY) fail(503)
   if (payload.to[0]!==settings.email) return
-  const lock = await store.setJSON(key,{payload,retryAfter:now.getTime()+300000},
-    prior?{onlyIfMatch:prior.etag}:{onlyIfNew:true})
-  if (!lock.modified) return
+  const lock=await db.query(`INSERT INTO report_deliveries (day,payload,retry_after)
+    VALUES ($1,$2::jsonb,$3) ON CONFLICT (day) DO UPDATE SET retry_after=excluded.retry_after
+    WHERE report_deliveries.sent_at IS NULL AND report_deliveries.retry_after<=$4 RETURNING day`,
+    [day,JSON.stringify(payload),new Date(now.getTime()+300000).toISOString(),now.toISOString()])
+  if (!lock.length) return
   await send(payload,'ziqra-'+day,transport)
-  await store.setJSON(key,{sent:true,at:now.toISOString()},{onlyIfMatch:lock.etag})
-})
+  await db.query('UPDATE report_deliveries SET sent_at=$2 WHERE day=$1 AND sent_at IS NULL',[day,now.toISOString()])
+}

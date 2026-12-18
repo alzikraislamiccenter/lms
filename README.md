@@ -1,25 +1,78 @@
-# Al-Ziqra Dashboard · LOCAL DEMO
+# Al-Zikra LMS
 
-Run `npm run dev` in `my-project` and open the localhost URL. Sign out to switch roles.
+React/Vite frontend, Vercel Functions API, and Neon PostgreSQL storage. The browser only calls `/api`; database access and secrets remain in server modules.
 
-Use the corresponding role URL and your local demo credentials. Admin login history is stored separately in the local Netlify Blobs emulator.
+## Requirements
 
-These public test logins are local only. Use fictional data. Records reset on restart. Netlify uses separately configured accounts.
+- Node.js 22 or later
+- A Neon database for production and a **separate** Neon database for development
+- `DATABASE_URL` with write access for migrations and the server
 
-# React + Vite
+## Environment
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Configure these server environment variables in Vercel project `alzikralms`:
 
-Currently, two official plugins are available:
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Neon integration connection string for `al-zikra-lms` |
+| `ZIQRA_SESSION_SECRET` | Random secret of at least 32 characters for signed cookies |
+| `CRON_SECRET` | Secret authorizing Vercel's daily report cron endpoint |
+| `RESEND_API_KEY` | Resend API key, required for report email |
+| `REPORT_FROM_EMAIL` | Verified sender address, required for report email |
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Never prefix these variables with `VITE_`. Do not put credentials in source control. The report email variables are only needed when using daily reports.
 
-## React Compiler
+To generate each new secret locally, use `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` and store the output only in the appropriate secret manager.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Fresh production setup
 
-## Expanding the Oxlint configuration
+From the project directory, install dependencies and download the project's production environment to a git-ignored local file:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```powershell
+npm ci
+vercel env pull .env.production.local --environment=production
+```
 
+Confirm that file contains `DATABASE_URL` and `ZIQRA_SESSION_SECRET`, and that the URL points to the intended production database. Apply the versioned, additive migrations, then run the interactive one-time setup:
+
+```powershell
+node --env-file=.env.production.local scripts/migrate.mjs
+node --env-file=.env.production.local scripts/setup-super-admin.mjs
+```
+
+The setup command hides the password as it is entered and refuses a second Super Admin. It does not print credentials. No school data or sample accounts are seeded. Log in through `/mmm%20amir` with the username and password you entered.
+
+The report function uses a once-per-minute Vercel cron so the selected Karachi send time can be honored. Vercel Hobby permits only daily cron frequency; this schedule requires a plan that permits minute-level cron jobs.
+
+`npm run db:migrate` and `npm run setup-super-admin` run the same scripts when `DATABASE_URL` and `ZIQRA_SESSION_SECRET` are already set in the shell. Migrations are tracked in `schema_migrations` and can be rerun safely.
+
+## Local development
+
+Create a git-ignored `.env.development.local` containing **development** values:
+
+```text
+DEV_DATABASE_URL=<separate Neon development connection string>
+DATABASE_URL=<same separate Neon development connection string, for CLI commands>
+ZIQRA_SESSION_SECRET=<separate development secret of at least 32 characters>
+```
+
+Then run:
+
+```powershell
+npm ci
+node --env-file=.env.development.local scripts/migrate.mjs
+node --env-file=.env.development.local scripts/setup-super-admin.mjs
+npm run dev
+```
+
+The Vite development API always uses `DEV_DATABASE_URL`. Use a separate development database; never copy a production URL into this file. Existing login routes are `/mmm%20amir`, `/teacher`, `/parent`, and `/student`. The Super Admin can create Teacher and Parent login accounts on the Accounts page after linking them to a course or student.
+
+## Verification
+
+```powershell
+npm test
+npm run lint
+npm run build
+```
+
+School state is persisted as a versioned PostgreSQL `jsonb` document. Atomic compare-and-swap writes retain the existing LMS action validation and response shapes. Accounts, revocable sessions, login events, rate limits, report settings, and daily delivery state have separate PostgreSQL tables. There is no production file or process-memory data store.
